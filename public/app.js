@@ -14,14 +14,13 @@ const GRADES = [
 const MONTHS = [3,4,5,6,7,8,9,10,11,12,1,2];
 const TABS = [
   {id:"notice",   label:"선생님 안내",   who:"교사"},
-  {id:"ring",     label:"🎯 고리던지기 대항전(11월)", who:"학생"},
   {id:"activity", label:"월별 활동",     who:"학생"},
   {id:"school",   label:"전교회의 결과", who:"교사"},
   {id:"suggest",  label:"건의사항",      who:"학생"},
   {id:"pledge",   label:"전교임원 공약", who:"교사"},
   {id:"meeting",  label:"학급회의 결과", who:"학생"},
 ];
-const COLL = {notice:"notices", school:"schoolMeetings", meeting:"meetings", activity:"activities", suggest:"suggestions", agenda:"agendas", send:"sends", msg:"councilMsgs", reply:"councilReplies"};
+const COLL = {notice:"notices", school:"schoolMeetings", meeting:"meetings", activity:"activities", suggest:"suggestions", agenda:"agendas", send:"sends", msg:"councilMsgs", reply:"councilReplies", poster:"posters"};
 /* 기지개 체조 체크표: 달마다 하나씩 (다음 달을 이어서 하려면 여기에 한 줄 추가) */
 const CHALLENGES = {
   10:{year:2026, month:10, key:"2026-10", title:"기지개 체조", goal:2,
@@ -48,7 +47,7 @@ const STATUS = {new:"접수", review:"검토 중", done:"답변 완료"};
 
 const state = {
   db:null, teacher:false, dbReady:false, dbFailed:false,
-  data:{notices:[], schoolMeetings:[], meetings:[], activities:[], suggestions:[], agendas:[], sends:[], councilMsgs:[], councilReplies:[], ringApply:[], ringScores:[], ringSchedule:[], rentals:[]},
+  data:{notices:[], schoolMeetings:[], meetings:[], activities:[], suggestions:[], agendas:[], sends:[], councilMsgs:[], councilReplies:[], ringApply:[], ringScores:[], ringSchedule:[], rentals:[], posters:[]},
   ctab:"pledge", sFilter:"all", agendaDraft:null, editing:null,
   pins:{classes:{}, council:{}}, pinsLoaded:false, pinsExists:false, units:new Set(), councilUser:null, lockErr:"",
   backupMeta:null, fileMeta:null, restorePending:null, busy:"", sendFile:null, downloads:null,
@@ -95,7 +94,8 @@ function readHash(){
   state.classId=null; state.route="home";
 }
 function go(id){
-  state.composing=false; state.homeComposing=false; state.editing=null; state.confirmDel=null;
+  state.composing=false; state.homeComposing=false; state.editing=null; state.confirmDel=null; state.posterDraft=null;
+  if (!id || id==="teacher" || id==="council") state.posterJump=false;
   if (id==="teacher"){ location.hash="teacher"; }
   else if (id==="council"){ location.hash="council"; }
   else if (id){ location.hash = "c"+id; }
@@ -124,6 +124,11 @@ function render(){
     const vals=keep[f.dataset.key]; if (!vals) return;
     for (const [id,o] of Object.entries(vals)){ const el=f.querySelector("#"+CSS.escape(id)); if (!el) continue; if ("c" in o) el.checked=o.c; else el.value=o.v; }
   });
+  // 첫 화면 ‘포스터 제출하러 가기’로 들어오면 12월 제출 칸까지 내려가요
+  if (state.posterJump && state.route==="class" && document.getElementById("poster")){
+    state.posterJump=false;
+    setTimeout(()=>document.getElementById("poster")?.scrollIntoView({behavior:"smooth",block:"start"}),60);
+  }
 }
 
 function roleBadge(){
@@ -135,9 +140,44 @@ function roleBadge(){
     h("button",{class:"linkbtn",onclick:()=>go("teacher")},"교사 로그인"));
 }
 
+/* ---------- 학생자치회 임원 선거 현수막 (첫 화면 맨 위) ---------- */
+const ELECTION = { until:"2026-12-17",
+  banner: window.ELECTION_BANNER_SRC || "img/election-banner.jpg",
+  poster: window.ELECTION_POSTER_SRC || "img/election-poster.jpg",
+  alt:"2027학년도 1학기 학생자치회 임원 선거 - 우리의 한 표로 만드는 학교. 후보자등록 12월 2일(수)~4일(금), 선거운동 12월 14일(월)~17일(목), 합동소견발표회·투표·개표 및 공고 12월 17일(목)" };
+function electionBanner(){
+  if (todayYmd()>ELECTION.until) return null;
+  return h("button",{class:"elbanner",type:"button","aria-label":"학생자치회 임원 선거 포스터 크게 보기",onclick:()=>openElectionPoster()},
+    h("img",{src:ELECTION.banner,alt:ELECTION.alt}),
+    h("span",{class:"el-hint"},"눌러서 포스터 크게 보기"));
+}
+function openElectionPoster(){ openLightbox(ELECTION.poster, ELECTION.alt, "학생자치회 임원 선거 포스터"); }
+
+/* 사진 크게 보기 (선거 포스터·학생 포스터 같이 써요) */
+let lightboxBack=null;
+function openLightbox(src, alt, label, extra){
+  closeLightbox();
+  lightboxBack=document.activeElement;
+  const box=h("div",{class:"elmodal",id:"elmodal",role:"dialog","aria-modal":"true","aria-label":label||alt||"사진 크게 보기",onclick:e=>{ if(e.target.id==="elmodal") closeLightbox(); }},
+    h("div",{class:"el-inner"},
+      h("div",{class:"el-bar"}, extra||null, h("button",{class:"btn small el-close",type:"button",onclick:closeLightbox},"닫기 ✕")),
+      h("img",{src,alt:alt||""})));
+  document.body.append(box); document.body.style.overflow="hidden";
+  box.querySelector(".el-close").focus();
+  document.addEventListener("keydown", lightboxEsc);
+}
+function lightboxEsc(e){ if (e.key==="Escape") closeLightbox(); }
+function closeLightbox(){
+  const m=document.getElementById("elmodal"); if (!m) return;
+  m.remove(); document.body.style.overflow=""; document.removeEventListener("keydown", lightboxEsc);
+  if (lightboxBack && document.contains(lightboxBack)) lightboxBack.focus();
+  lightboxBack=null;
+}
+
 function homeView(){
   const latestAll = state.data.notices.filter(n=>n.classId==="all")[0];
   return h("div",{},
+    electionBanner(),
     h("header",{class:"top"},
       h("div",{},
         h("div",{class:"eyebrow"},"2026학년도 2학기"),
@@ -146,6 +186,7 @@ function homeView(){
       ),
       roleBadge()
     ),
+    posterHomeBanner(),
     scheduleBlock(true),
     ringHomeBanner(),
     latestAll ? h("div",{class:"notice-strip"},
@@ -167,7 +208,7 @@ function homeView(){
       )
     ),
     h("div",{class:"hall"},
-      GRADES.map(({g,classes})=>
+      [...GRADES].sort((a,b)=>(a.g>=4?0:1)-(b.g>=4?0:1) || a.g-b.g).map(({g,classes})=>   // 4~6학년 먼저, 1~3학년 아래
         h("section",{class:`floor g${g}`},
           h("div",{}, h("h2",{},`${g}학년`), h("div",{class:"sub"},`${classes}개 반`)),
           h("div",{class:"doors"},
@@ -276,7 +317,7 @@ function classView(){
     notice:noticesFor(id).length,
     school:state.data.schoolMeetings.length,
     meeting:forClass(state.data.meetings,id).length,
-    activity:forClass(state.data.activities,id).length,
+    activity:forClass(state.data.activities,id).length+forClass(state.data.posters,id).length,
     suggest:forClass(state.data.suggestions,id).length,
     pledge:SCHOOL_ROLES.reduce((n,[k])=>n+((state.pledges[k]?.items)||[]).length,0),
   };
@@ -321,7 +362,7 @@ function paneFor(tab){
   if (tab==="meeting") return meetingPane();
   if (tab==="activity") return activityPane();
   if (tab==="pledge") return pledgePane();
-  if (tab==="ring") return ringPane();
+  if (tab==="ring"){ state.tab="activity"; state.month=11; return activityPane(); }   // 예전 고리던지기 탭 → 월별 활동 11월
   return suggestPane();
 }
 
@@ -476,7 +517,10 @@ function activityPane(){
       })
     ),
     CHALLENGES[state.month] && id!=="council" ? exerciseTable(id, CHALLENGES[state.month]) : null,
+    state.month===11 && id!=="council" ? h("section",{class:"rent ringsec",id:"ring"},
+      h("div",{class:"ex-head"}, h("div",{}, h("h3",{},`🎯 ${RING.title}`))), ringPane()) : null,
     state.month===RENTAL.month && id!=="council" ? rentalSection(id) : null,
+    state.month===POSTER.month && id!=="council" ? posterSection(id) : null,
     state.composing && writeAllowed("activity") ? h("form",{class:"compose",onsubmit:e=>{e.preventDefault();
       const f=e.target; const m=Number(f.a_month.value);
       save("activity",{month:m, title:f.a_title.value.trim(), body:f.a_body.value.trim(), author:f.a_author.value.trim(), classId:id}, ()=>{state.month=m;});
@@ -493,7 +537,7 @@ function activityPane(){
       h("div",{class:"head"}, h("h3",{},a.title), h("span",{class:"info"},`${a.month}월 활동`)),
       h("p",{},a.body),
       h("div",{class:"head"}, h("span",{class:"info"},`${a.author||"-"} · ${fmtDate(a.createdAt)}`), delControls("activity",a))
-    ))) : (CHALLENGES[state.month] ? emptyState(`체조 말고 다른 ${state.month}월 활동 기록은 아직 없어요`, "다른 활동을 했다면 ‘활동 기록하기’로 남겨 주세요.") : emptyState(`${state.month}월 활동 기록이 없어요`, "활동을 마쳤다면 ‘활동 기록하기’로 남겨 주세요."))
+    ))) : (state.month===POSTER.month && isPosterClass(id) ? emptyState(`포스터 말고 다른 ${state.month}월 활동 기록은 아직 없어요`, "다른 활동을 했다면 ‘활동 기록하기’로 남겨 주세요.") : CHALLENGES[state.month] ? emptyState(`체조 말고 다른 ${state.month}월 활동 기록은 아직 없어요`, "다른 활동을 했다면 ‘활동 기록하기’로 남겨 주세요.") : emptyState(`${state.month}월 활동 기록이 없어요`, "활동을 마쳤다면 ‘활동 기록하기’로 남겨 주세요."))
   );
 }
 
@@ -526,17 +570,76 @@ function suggestPane(){
       h("label",{},"건의 내용", h("textarea",{id:"s_body",name:"s_body",required:true,placeholder:"무엇이 불편한지, 어떻게 바뀌면 좋을지 적어 주세요."})),
       formActions()
     ) : null,
-    list.length ? h("div",{class:"list"}, list.map(s=>{
-      const st=s.status||"new";
-      return h("article",{class:"card"},
-        h("div",{class:"head"}, h("h3",{},s.title), h("span",{class:`pill s-${st}`},STATUS[st])),
-        h("span",{class:"info"},`${s.classId.replace("-","학년 ")}반 · ${s.category||"기타"} · ${s.author||"익명"} · ${fmtDate(s.createdAt)}`),
-        h("p",{},s.body),
-        s.reply ? h("div",{class:"reply"}, h("b",{},"선생님 답변"), s.reply) : null,
-        state.teacher ? teacherReply(s) : null
-      );
-    })) : emptyState("아직 건의사항이 없어요", "바라는 점이 있다면 ‘건의하기’를 눌러 선생님께 전해 주세요.")
+    list.length ? sugBoard(list, false) : emptyState("아직 건의사항이 없어요", "바라는 점이 있다면 ‘건의하기’를 눌러 선생님께 전해 주세요.")
   );
+}
+
+/* 건의 카드 하나 */
+function sugCard(s, showClass){
+  const st=s.status||"new";
+  return h("article",{class:"card scard"+(showClass?` g${gradeOf(s.classId)}`:"")},
+    h("div",{class:"head"},
+      h("span",{style:"display:flex;gap:8px;align-items:center;min-width:0"},
+        showClass ? h("button",{class:"plate splate",title:`${s.classId}반 페이지로`,onclick:()=>{state.tab="suggest";go(s.classId);}}, h("b",{},s.classId)) : null,
+        h("h3",{},s.title)),
+      h("span",{class:`pill s-${st}`},STATUS[st])),
+    h("span",{class:"info"},`${showClass?"":s.classId.replace("-","학년 ")+"반 · "}${s.category||"기타"} · ${s.author||"익명"} · ${fmtDate(s.createdAt)} 건의`),
+    h("p",{},s.body),
+    s.reply ? h("div",{class:"reply"}, h("b",{},`선생님 답변${s.answeredAt?` · ${fmtDate(s.answeredAt)}`:""}`), s.reply) : null,
+    state.teacher ? teacherReply(s) : null
+  );
+}
+/* 들어온 건의 | 처리한 건의 — 두 칸으로 한 번에 보여요 */
+function sugBoard(list, showClass){
+  const open=list.filter(x=>x.status!=="done").sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+  const done=list.filter(x=>x.status==="done").sort((a,b)=>(b.answeredAt||b.createdAt||0)-(a.answeredAt||a.createdAt||0));
+  const col=(cls, title, sub, items, empty)=>h("section",{class:"scol "+cls},
+    h("div",{class:"scol-head"}, h("h3",{},title, h("span",{class:"scount"},items.length)), h("small",{},sub)),
+    items.length ? h("div",{class:"list"}, items.map(x=>sugCard(x, showClass))) : h("div",{class:"empty",style:"padding:22px 14px"}, empty));
+  return h("div",{class:"sboard"},
+    col("s-open","📥 들어온 건의","아직 답변 전이에요 · 먼저 온 건의부터", open, "답변을 기다리는 건의가 없어요"),
+    col("s-fin","✅ 처리한 건의","선생님이 답변한 건의 · 최근 답변부터", done, "아직 처리한 건의가 없어요"));
+}
+
+/* 교사 화면 → 건의사항: 모든 반 건의를 한 화면에 */
+const SUG_CATS=["학급","학교 시설","행사·활동","급식","기타"];
+function suggestAllPage(){
+  const all=state.data.suggestions;
+  const g=state.sugGrade||"all", c=state.sugCat||"all", q=(state.sugQ||"").trim();
+  let list=all;
+  if (g!=="all") list=list.filter(x=>gradeOf(x.classId)===Number(g));
+  if (c!=="all") list=list.filter(x=>(x.category||"기타")===c);
+  if (q) list=list.filter(x=>[x.title,x.body,x.reply,x.author,x.classId].join(" ").includes(q));
+  const n=k=>all.filter(x=>(x.status||"new")===k).length;
+  return h("div",{},
+    h("div",{class:"pane-intro"}, h("div",{},
+      h("h2",{style:"font-size:24px;color:var(--ink)"},"건의사항 한눈에 보기"),
+      h("p",{},"모든 반에서 들어온 건의와 처리한 건의를 한 화면에서 봐요. 답변을 적고 저장하면 ‘처리한 건의’ 칸으로 옮겨 가요."))),
+    h("div",{class:"sstat"},
+      h("div",{}, h("small",{},"전체"), h("b",{},all.length)),
+      h("div",{class:"st-new"}, h("small",{},"접수"), h("b",{},n("new"))),
+      h("div",{class:"st-review"}, h("small",{},"검토 중"), h("b",{},n("review"))),
+      h("div",{class:"st-done"}, h("small",{},"답변 완료"), h("b",{},n("done")))),
+    h("div",{class:"sfilters"},
+      h("div",{class:"months",role:"group","aria-label":"학년 거르기",style:"--gc:var(--ink);margin:0"},
+        [["all","전체"],...GRADES.map(x=>[String(x.g),`${x.g}학년`])].map(([k,l])=>
+          h("button",{class:"mbtn","aria-pressed":String(g===k),onclick:()=>{state.sugGrade=k;render();}},l))),
+      h("div",{class:"sfrow"},
+        h("label",{class:"sfl"},"분류", h("select",{id:"sug_cat",onchange:e=>{state.sugCat=e.target.value;render();}},
+          [["all","전체"],...SUG_CATS.map(x=>[x,x])].map(([k,l])=>h("option",{value:k,selected:c===k},l)))),
+        h("label",{class:"sfl",style:"flex:1;min-width:160px"},"찾기", h("input",{type:"search",id:"sug_q",value:state.sugQ||"",placeholder:"제목·내용·답변에서 찾기",
+          oninput:e=>{state.sugQ=e.target.value; clearTimeout(suggestAllPage._t); suggestAllPage._t=setTimeout(()=>{render(); const el=document.getElementById("sug_q"); if(el){el.focus(); el.setSelectionRange(el.value.length,el.value.length);}},250);}})),
+        h("button",{class:"btn ghost",type:"button",style:"align-self:end",onclick:()=>sugCsv(list)},`⬇ 엑셀로 받기 (${list.length}건)`))),
+    list.length ? sugBoard(list, true) : emptyState(all.length?"조건에 맞는 건의가 없어요":"아직 들어온 건의가 없어요", "각 반 페이지 → 건의사항에서 올리면 여기에 모여요.")
+  );
+}
+function sugCsv(list){
+  const d=ts=>{ if(!ts) return ""; const x=new Date(ts); return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`; };
+  const esc=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+  const rows=[["반","분류","제목","건의 내용","이름","건의한 날","상태","선생님 답변","답변한 날"],
+    ...[...list].sort((a,b)=>byClass(a.classId,b.classId)||(a.createdAt||0)-(b.createdAt||0)).map(x=>
+      [`${x.classId}반`, x.category||"기타", x.title, x.body, x.author||"익명", d(x.createdAt), STATUS[x.status||"new"], x.reply||"", d(x.answeredAt)])];
+  API.saveBlob(new Blob(["\uFEFF"+rows.map(r=>r.map(esc).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}), `건의사항_${todayYmd()}.csv`);
 }
 
 function teacherReply(s){
@@ -552,7 +655,8 @@ function teacherReply(s){
             const reply=document.getElementById(rid).value.trim();
             let status=document.getElementById(sid).value;
             if (reply && status==="new") status="done";
-            updateDoc("suggest", s.id, {reply, status}, "답변을 저장했어요");
+            document.activeElement?.blur();
+            updateDoc("suggest", s.id, {reply, status, ...(status==="done" && s.status!=="done" ? {answeredAt:Date.now()} : {})}, status==="done" ? "답변을 저장했어요 · ‘처리한 건의’로 옮겼어요" : "답변을 저장했어요").then(render);
           }},"답변 저장")
         )
       )
@@ -612,10 +716,10 @@ function dashboard(){
     ),
     statusBanner(),
     h("div",{class:"tabs",role:"tablist",style:"--gc:var(--ink)"},
-      [["classes","반 현황"],["inbox",`받은 자료${state.data.sends.filter(x=>x.status!=="seen").length?" "+state.data.sends.filter(x=>x.status!=="seen").length:""}`],["msgs",`전교임원 메시지함${msgUnreadForTeacher()?" "+msgUnreadForTeacher():""}`],["attend","전교회의 출결"],["org","자치회 관리"],["pledge","전교임원 공약"],["ring","고리던지기 대항전"],["rental","놀이 물품 대여"],["backup","백업·설정"]].map(([k,l])=>
+      [["classes","반 현황"],["inbox",`받은 자료${state.data.sends.filter(x=>x.status!=="seen").length?" "+state.data.sends.filter(x=>x.status!=="seen").length:""}`],["msgs",`전교임원 메시지함${msgUnreadForTeacher()?" "+msgUnreadForTeacher():""}`],["attend","전교회의 출결"],["org","자치회 관리"],["sug",`건의사항${state.data.suggestions.filter(x=>x.status!=="done").length?" "+state.data.suggestions.filter(x=>x.status!=="done").length:""}`],["pledge","전교임원 공약"],["ring","고리던지기 대항전"],["rental","놀이 물품 대여"],["poster",`12월 포스터${state.data.posters.filter(p=>p.status!=="seen").length?" "+state.data.posters.filter(p=>p.status!=="seen").length:""}`],["backup","백업·설정"]].map(([k,l])=>
         h("button",{class:"tab",role:"tab","aria-selected":String(state.dtab===k),onclick:()=>{state.dtab=k;state.homeComposing=false;state.editing=null;render();}},l))
     ),
-    state.dtab==="inbox" ? inboxPage() : state.dtab==="msgs" ? msgPane() : state.dtab==="backup" ? backupPage() : state.dtab==="attend" ? attendPage() : state.dtab==="org" ? orgPage() : state.dtab==="pledge" ? pledgePane() : state.dtab==="ring" ? ringJudgePane() : state.dtab==="rental" ? rentalSection(null) : classesPage(pending, lastMeeting)
+    state.dtab==="inbox" ? inboxPage() : state.dtab==="msgs" ? msgPane() : state.dtab==="backup" ? backupPage() : state.dtab==="attend" ? attendPage() : state.dtab==="org" ? orgPage() : state.dtab==="pledge" ? pledgePane() : state.dtab==="ring" ? ringJudgePane() : state.dtab==="rental" ? rentalSection(null) : state.dtab==="poster" ? posterBoard() : state.dtab==="sug" ? suggestAllPage() : classesPage(pending, lastMeeting)
   );
 }
 
@@ -640,7 +744,9 @@ function classesPage(pending, lastMeeting){
       }))
     )),
     h("section",{class:"dash-sec"},
-      h("h2",{},`답변 기다리는 건의 ${pending.length}건`),
+      h("div",{style:"display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"},
+        h("h2",{},`답변 기다리는 건의 ${pending.length}건`),
+        h("button",{class:"linkbtn",onclick:()=>{state.dtab="sug";render();window.scrollTo(0,0);}},"건의사항 한눈에 보기 →")),
       pending.length ? h("div",{class:"qlist"}, pending.slice(0,12).map(s=>h("button",{class:`qitem g${gradeOf(s.classId)}`,onclick:()=>{state.tab="suggest";go(s.classId);}},
         h("span",{class:"c"},s.classId), h("span",{class:"t"},s.title), h("span",{class:"info muted",style:"font-size:12.5px"},fmtDate(s.createdAt))
       ))) : emptyState("모든 건의에 답했어요","새 건의가 오면 여기에 모여요.")
@@ -1466,7 +1572,7 @@ function ringHomeBanner(){
         h("b",{},RING.title)),
       h("div",{class:"muted",style:"font-size:13.5px"}, `신청 받는 중 (11월 20일까지) · 경기 11월 16일(월) ~ 20일(금) · 장소: ${RING.place} · 신청 ${played.length+waiting.length}반 · 경기 끝 ${played.length}반`),
       top.length ? h("ol",{class:"rb-top"}, top.map(r=>h("li",{}, h("span",{class:"medal m"+r.rank}, `${r.rank}위`), h("b",{},r.c), h("span",{},`${r.total}개`))))
-        : h("p",{class:"muted",style:"margin:0;font-size:13.5px"}, "1~6학년 학급 신청을 받고 있어요. 우리 반 페이지 → 🎯 고리던지기 대항전 탭에서 신청하면 선생님이 경기 날짜와 시간을 정해 알려 줘요."))
+        : h("p",{class:"muted",style:"margin:0;font-size:13.5px"}, "1~6학년 학급 신청을 받고 있어요. 우리 반 페이지 → 월별 활동 → 11월에서 신청하면 선생님이 경기 날짜와 시간을 정해 알려 줘요."))
   );
 }
 function ringSchedList(highlight){
@@ -1544,7 +1650,7 @@ async function ringApply(id, on, extra={}){
   const cur=state.data.ringApply.find(a=>a.classId===id);
   try{
     await ref.set({classId:id, applied:on, slot:extra.slot||cur?.slot||"", createdAt:cur?.createdAt||Date.now(), updatedAt:Date.now()});
-    toast(on?`${id}반 신청 완료! 일정이 정해지면 이 탭에서 알려 드려요`:"신청을 취소했어요");
+    toast(on?`${id}반 신청 완료! 일정이 정해지면 월별 활동 → 11월에서 알려 드려요`:"신청을 취소했어요");
   }catch(e){ toast(e?.message||"저장하지 못했어요. 다시 시도해 주세요."); }
 }
 function ringJudgePane(){
@@ -1554,7 +1660,7 @@ function ringJudgePane(){
   return h("div",{},
     h("div",{class:"pane-intro"}, h("p",{}, state.teacher ? "신청한 학급에 경기 날짜와 시간을 배정하면 그 반 페이지에 바로 알림이 떠요. 경기가 끝나면 판마다 넣은 고리 수를 적어요." : canJudge ? "경기가 끝나면 판마다 넣은 고리 수를 적고 저장해요. 모든 반 결과판에 바로 보여요." : "전교임원이 로그인하면 기록을 넣을 수 있어요.")),
     ringRules(),
-    !list.length ? emptyState("아직 신청한 학급이 없어요","각 반 페이지 → 🎯 고리던지기 대항전 탭에서 신청할 수 있어요.") : null,
+    !list.length ? emptyState("아직 신청한 학급이 없어요","각 반 페이지 → 월별 활동 → 11월에서 신청할 수 있어요.") : null,
     state.teacher && list.length ? [h("h3",{class:"ringtitle"},"경기 일정 배정 (11/16 ~ 11/20)"),
       h("div",{class:"tbl-wrap"}, h("table",{class:"atbl ringjudge"},
         h("thead",{}, h("tr",{}, h("th",{},"반"), h("th",{},"희망 시간"), h("th",{},"날짜"), h("th",{},"시간"), h("th",{},""))),
@@ -1711,6 +1817,282 @@ async function rentSet(r, status, msg){
   const {id, _w, ...rest}=r;
   try{ await state.db.collection("rentals").doc(r.id).set({...rest, status, updatedAt:Date.now(), [status+"At"]:Date.now()}); toast(msg); }
   catch(e){ toast(e?.message||"저장하지 못했어요. 다시 시도해 주세요."); }
+}
+
+/* ---------- 12월 목표: 생활 포스터 제출 (4~6학년) ---------- */
+const POSTER = { year:2026, month:12, title:"12월 목표 포스터",
+  themes:[
+    {id:"winter",   name:"겨울철",         icon:"❄️", ex:"빙판길 조심, 감기 예방 손 씻기, 교실 환기, 따뜻한 옷차림"},
+    {id:"facility", name:"학교 내 시설",   icon:"🏫", ex:"화장실·복도·계단 바르게 쓰기, 물건 아껴 쓰기, 불 끄기·물 잠그기"},
+    {id:"habit",    name:"기본 생활습관", icon:"🌱", ex:"인사하기, 바른 말 고운 말, 정리정돈, 차례 지키기"},
+  ],
+  maxFiles:4 };
+const POSTER_TOTAL = Math.min(20*1024*1024, MAX_ATTACH*POSTER.maxFiles);   // 한 번에 올리는 파일 합계
+function posterTheme(id){ return POSTER.themes.find(t=>t.id===id) || {id, name:id||"주제 없음", icon:"🖼️", ex:""}; }
+function isPosterClass(id){ return COUNCIL_CLASSES.includes(id); }
+function postersOf(id){ return state.data.posters.filter(p=>p.classId===id).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)); }
+function posterMonthNow(){ const t=new Date(); return t.getFullYear()===POSTER.year && t.getMonth()+1===POSTER.month; }
+function posterSubmittedClasses(){ return new Set(state.data.posters.map(p=>p.classId)); }
+function openPoster(id){ state.tab="activity"; state.month=POSTER.month; state.posterJump=true; go(id); }
+function fileSize(f){ return f.size || (f.data ? Math.round(f.data.length*0.75) : 0); }
+function isImgFile(f){ return (f.type||"").startsWith("image/"); }
+
+/* 첫 화면 배너: 12월에만 보여요 */
+function posterHomeBanner(){
+  if (!posterMonthNow()) return null;
+  const done=posterSubmittedClasses();
+  const n=COUNCIL_CLASSES.filter(c=>done.has(c)).length;
+  return h("section",{class:"pbanner",id:"poster-home"},
+    h("div",{class:"pb-main"},
+      h("div",{class:"rb-head"}, h("span",{class:"pb-tag"},"12월 목표"), h("b",{},"우리 학교 생활 포스터 만들기")),
+      h("p",{class:"muted",style:"margin:0;font-size:13.5px"}, `4~6학년 각 반에서 주제를 하나 골라 포스터를 만들어 제출해요 · 제출 ${n}/${COUNCIL_CLASSES.length}반`),
+      h("div",{class:"pb-themes"}, POSTER.themes.map(t=>h("span",{class:"pb-theme"}, h("span",{"aria-hidden":"true"},t.icon), t.name)))),
+    h("div",{class:"pb-go"},
+      h("b",{},"포스터 제출하러 가기 →"),
+      h("p",{class:"muted",style:"margin:0;font-size:12.5px"},"우리 반을 누르면 월별 활동 → 12월 제출 칸으로 바로 가요."),
+      COUNCIL_GRADES.map(({g,classes})=>h("div",{class:`pb-row g${g}`},
+        h("span",{class:"pb-g"},`${g}학년`),
+        Array.from({length:classes},(_,i)=>{ const id=`${g}-${i+1}`;
+          return h("button",{class:"pb-cls"+(done.has(id)?" done":""),"aria-label":`${g}학년 ${i+1}반 포스터 제출하러 가기${done.has(id)?" (제출함)":""}`,onclick:()=>openPoster(id)},
+            `${g}-${i+1}`, done.has(id)?h("span",{class:"pb-ok","aria-hidden":"true"},"✓"):null);
+        })
+      ))
+    )
+  );
+}
+
+/* 반 페이지 → 월별 활동 → 12월 */
+function posterSection(id){
+  if (!isPosterClass(id)) return null;
+  const mine=postersOf(id);
+  const canWrite = writeAllowed("poster");
+  const drafting = state.posterDraft && state.posterDraft.classId===id;
+  return h("section",{class:"rent poster",id:"poster"},
+    h("div",{class:"ex-head"},
+      h("div",{}, h("h3",{},"🖼️ 12월 목표 포스터 제출"),
+        h("p",{}, "아래 세 주제 중 하나를 골라 우리 반 포스터를 만들어 올려요. 종이에 그렸다면 사진을 찍어 올리고, 컴퓨터로 만들었다면 사진·PDF·한글·파워포인트 파일로 올려요."))),
+    h("div",{class:"ptheme-list"}, POSTER.themes.map(t=>h("div",{class:"ptheme"},
+      h("span",{class:"ri-icon","aria-hidden":"true"},t.icon), h("b",{},t.name), h("small",{},t.ex)))),
+    drafting ? posterForm(id) :
+      canWrite ? h("div",{class:"actions",style:"justify-content:flex-start"},
+        h("button",{class:"btn",onclick:()=>{state.posterDraft={classId:id, key:"new", theme:"", files:[]}; render(); setTimeout(()=>document.getElementById("p_title")?.focus(),0);}},
+          mine.length ? "포스터 하나 더 제출하기" : "포스터 제출하기"))
+      : h("p",{class:"muted",style:"margin:0"},"반 비밀번호로 들어오면 제출할 수 있어요."),
+    h("h3",{class:"ringtitle"}, `${id}반이 제출한 포스터`),
+    mine.length ? h("div",{class:"plist"}, mine.map(p=>posterCard(p,false)))
+      : emptyState("아직 제출한 포스터가 없어요", "‘포스터 제출하기’를 눌러 올려 보세요.")
+  );
+}
+
+function posterForm(id){
+  const d=state.posterDraft;
+  const editing = d.key!=="new";
+  const total = d.files.filter(f=>f.data).reduce((n,f)=>n+fileSize(f),0);
+  return h("form",{class:"compose","data-key":"poster",onsubmit:e=>{e.preventDefault(); posterSubmit(e.target);}},
+    h("div",{class:"info"}, editing ? `${id}반 포스터 고치기` : `${id}반 포스터 제출`),
+    h("fieldset",{class:"pchoose"}, h("legend",{},"주제 고르기"),
+      POSTER.themes.map(t=>h("button",{type:"button",class:"pchip","aria-pressed":String(d.theme===t.id),onclick:()=>{d.theme=t.id;render();}}, h("span",{"aria-hidden":"true"},t.icon), t.name))),
+    h("div",{class:"row"},
+      h("label",{},"포스터 제목", h("input",{type:"text",id:"p_title",name:"p_title",required:true,maxlength:"60",value:editing?d.title||"":null,placeholder:"예: 미끄러운 빙판길, 천천히 걸어요!"})),
+      h("label",{},"만든 사람", h("input",{type:"text",id:"p_makers",name:"p_makers",required:true,maxlength:"80",value:editing?d.makers||"":null,placeholder:"예: 회장 김하늘, 부회장 이도윤"}))),
+    h("label",{},"포스터 설명 (선택)", h("textarea",{id:"p_note",name:"p_note",maxlength:"500",style:"min-height:64px",placeholder:"포스터에 담은 뜻이나 어디에 붙이면 좋을지 적어 주세요."}, editing?d.note||"":"")),
+    h("label",{},`포스터 파일 (${POSTER.maxFiles}개까지 · 사진은 자동으로 줄여서 올려요 · 다른 파일은 ${fmtSize(MAX_ATTACH)}까지)`,
+      h("input",{type:"file",id:"p_file",multiple:true,accept:"image/*,.pdf,.hwp,.hwpx,.ppt,.pptx,.doc,.docx",onchange:e=>{posterAddFiles([...e.target.files]); e.target.value="";}})),
+    d.files.length ? h("div",{class:"pfiles"}, d.files.map((f,i)=>h("div",{class:"pfile"},
+      isImgFile(f) ? h("img",{src:imgSrc(f),alt:f.name||"포스터"}) : h("span",{class:"pdoc","aria-hidden":"true"},"📄"),
+      h("span",{class:"pfname"}, f.name, h("small",{}, fmtSize(fileSize(f)))),
+      h("button",{type:"button",class:"btn small ghost",onclick:()=>{d.files.splice(i,1);render();},"aria-label":`${f.name} 빼기`},"빼기"))))
+      : h("p",{class:"muted",style:"margin:0;font-size:13px"},"아직 고른 파일이 없어요. 포스터 사진이나 파일을 1개 이상 넣어 주세요."),
+    total ? h("p",{class:"muted",style:"margin:0;font-size:12.5px"},`새로 올릴 파일 합계 ${fmtSize(total)} / ${fmtSize(POSTER_TOTAL)}`) : null,
+    h("div",{class:"actions"},
+      h("button",{type:"button",class:"btn ghost",onclick:()=>{state.posterDraft=null;render();}},"취소"),
+      h("button",{type:"submit",class:"btn",disabled:state.posterSaving||null}, state.posterSaving ? "올리는 중…" : editing ? "고친 내용 저장" : "선생님께 제출하기"))
+  );
+}
+
+async function posterAddFiles(files){
+  const d=state.posterDraft; if (!d) return;
+  for (const f of files){
+    if (d.files.length>=POSTER.maxFiles){ toast(`파일은 ${POSTER.maxFiles}개까지 올릴 수 있어요.`); break; }
+    const ext=(f.name.split(".").pop()||"").toLowerCase();
+    try{
+      let item;
+      if (f.type.startsWith("image/")) item = f.type==="image/gif" && f.size<=MAX_IMAGE ? {name:f.name, type:f.type, data:await fileToDataURL(f)} : await shrinkImage(f);
+      else {
+        if (!["pdf","hwp","hwpx","ppt","pptx","doc","docx"].includes(ext)){ toast("사진, PDF, 한글, 파워포인트, 워드 파일만 올릴 수 있어요."); continue; }
+        if (f.size>MAX_ATTACH){ toast(`${f.name} 파일이 너무 커요. ${fmtSize(MAX_ATTACH)}보다 작게 저장하거나 PDF·사진으로 바꿔 주세요.`); continue; }
+        item = {name:f.name, type:f.type||"application/octet-stream", data:await fileToDataURL(f)};
+      }
+      const total=d.files.filter(x=>x.data).reduce((n,x)=>n+fileSize(x),0)+fileSize(item);
+      if (total>POSTER_TOTAL){ toast(`한 번에 올리는 파일 합계가 너무 커요 (${fmtSize(POSTER_TOTAL)}까지).`); continue; }
+      d.files.push(item);
+    }catch{ toast(`${f.name} 파일을 읽지 못했어요. 더 작은 파일로 다시 골라 주세요.`); }
+  }
+  render();
+}
+
+async function posterSubmit(f){
+  const d=state.posterDraft; if (!d || state.posterSaving) return;
+  if (!d.theme){ toast("주제를 먼저 골라 주세요."); return; }
+  if (!d.files.length){ toast("포스터 사진이나 파일을 1개 이상 넣어 주세요."); return; }
+  const body={classId:d.classId, theme:d.theme, title:f.p_title.value.trim(), makers:f.p_makers.value.trim(), note:f.p_note.value.trim(),
+    files:d.files, status:"new", reply:"", updatedAt:Date.now()};
+  state.posterSaving=true; render();
+  try{
+    if (d.key==="new") await state.db.collection("posters").add({...body, createdAt:Date.now()});
+    else await state.db.collection("posters").doc(d.key).set({...body, createdAt:d.createdAt||Date.now(), editedAt:Date.now()});
+    state.posterDraft=null;
+    toast(d.key==="new" ? "포스터를 제출했어요! 선생님이 확인하면 표시돼요" : "고친 내용을 저장했어요");
+  }catch(e){
+    if (e?.code==="quota_exceeded") toast(e.message||"파일이 너무 커요. 파일 수를 줄이거나 더 작게 저장해 주세요.");
+    else toast(e?.message||"올리지 못했어요. 잠시 후 다시 눌러 주세요.");
+  }finally{ state.posterSaving=false; render(); }
+}
+
+function posterEdit(p){
+  const {id, _w, ...rest}=p;
+  state.posterDraft={...rest, classId:p.classId, key:p.id, files:[...(p.files||[])]};
+  render();
+  setTimeout(()=>document.getElementById("poster")?.scrollIntoView({behavior:"smooth",block:"start"}),0);
+}
+
+function posterFileView(f, p){
+  const name = p ? posterFileName(p, f, (p.files||[]).indexOf(f)) : f.name;
+  if (isImgFile(f)){
+    const src=imgSrc(f);
+    return h("div",{class:"pimgwrap"},
+      h("button",{class:"pimg",type:"button",title:"크게 보기","aria-label":`${f.name||"포스터"} 크게 보기`,disabled:!src||null,
+        onclick:()=>openLightbox(src, f.name||"포스터", p?`${p.classId}반 포스터 · ${p.title}`:"포스터",
+          h("button",{class:"btn small el-close",type:"button",onclick:()=>posterDownload(f,name)},"⬇ 저장"))},
+        src ? h("img",{src,alt:f.name||"포스터",loading:"lazy"}) : h("span",{class:"muted"},"사진 불러오는 중…")),
+      state.teacher ? h("button",{class:"btn small ghost psave",type:"button",onclick:()=>posterDownload(f,name)},"⬇ 저장") : null);
+  }
+  return h("div",{class:"pdocfile"}, h("span",{"aria-hidden":"true"},"📄"), h("span",{class:"pfname"}, f.name, h("small",{}, fmtSize(fileSize(f)))),
+    h("button",{class:"btn small ghost",type:"button",onclick:()=>posterDownload(f,name)},"⬇ 열어 보기·저장"));
+}
+async function posterBlob(f){
+  if (f.data) return await (await fetch(f.data)).blob();
+  const url=await API.blobUrl(`/attach/${f.id}`);
+  return await (await fetch(url)).blob();
+}
+async function posterDownload(f, name){
+  try{ API.saveBlob(await posterBlob(f), name||f.name); }
+  catch{ toast("파일을 받지 못했어요. 잠시 후 다시 시도해 주세요."); }
+}
+/* 저장할 때 파일 이름: 6-2반_겨울철_포스터제목(2).jpg */
+function safeName(t){ return String(t||"").replace(/[\\/:*?"<>|\n\r\t]+/g," ").replace(/\s+/g," ").trim().slice(0,40); }
+function posterFileName(p, f, i){
+  const ext=((f.name||"").match(/\.[A-Za-z0-9]{1,5}$/)||[""])[0] || (isImgFile(f)?".jpg":"");
+  const n=(p.files||[]).length>1 ? `(${i+1})` : "";
+  return `${p.classId}반_${posterTheme(p.theme).name}_${safeName(p.title)||"포스터"}${n}${ext}`;
+}
+/* 여러 파일을 zip 하나로 묶어요 (압축 없이 담기만 해서 빠르고, 따로 프로그램이 필요 없어요) */
+const CRC_TABLE=(()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c = c&1 ? 0xEDB88320^(c>>>1) : c>>>1; t[n]=c>>>0; } return t; })();
+function crc32(u8){ let c=0xFFFFFFFF; for (let i=0;i<u8.length;i++) c=CRC_TABLE[(c^u8[i])&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
+function makeZip(entries){   // entries: [{name, data:Uint8Array}]
+  const enc=new TextEncoder(), parts=[], central=[]; let off=0;
+  const d=new Date(), dt=((d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1)), dd=(((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate());
+  const used=new Set();
+  for (const e of entries){
+    let nm=e.name, k=2; while (used.has(nm)){ nm=e.name.replace(/(\.[^.]+)?$/, m=>` ${k}${m}`); k++; } used.add(nm);
+    const name=enc.encode(nm), crc=crc32(e.data), size=e.data.length;
+    const lh=new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true); lh.setUint16(6,0x0800,true); lh.setUint16(8,0,true);
+    lh.setUint16(10,dt,true); lh.setUint16(12,dd,true); lh.setUint32(14,crc,true); lh.setUint32(18,size,true); lh.setUint32(22,size,true);
+    lh.setUint16(26,name.length,true); lh.setUint16(28,0,true);
+    parts.push(lh.buffer, name, e.data);
+    const ch=new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true); ch.setUint16(8,0x0800,true); ch.setUint16(10,0,true);
+    ch.setUint16(12,dt,true); ch.setUint16(14,dd,true); ch.setUint32(16,crc,true); ch.setUint32(20,size,true); ch.setUint32(24,size,true);
+    ch.setUint16(28,name.length,true); ch.setUint32(42,off,true);
+    central.push(ch.buffer, name);
+    off += 30+name.length+size;
+  }
+  const csize=central.reduce((n,b)=>n+(b.byteLength||b.length),0);
+  const end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true); end.setUint16(8,entries.length,true); end.setUint16(10,entries.length,true);
+  end.setUint32(12,csize,true); end.setUint32(16,off,true);
+  return new Blob([...parts, ...central, end.buffer], {type:"application/zip"});
+}
+async function posterZip(list, zipName){
+  if (state.posterZipping) return;
+  const items=list.flatMap(p=>(p.files||[]).map((f,i)=>({p,f,i})));
+  if (!items.length){ toast("받을 파일이 없어요."); return; }
+  if (items.length===1){ await posterDownload(items[0].f, posterFileName(items[0].p, items[0].f, 0)); return; }
+  state.posterZipping={done:0, total:items.length}; render();
+  const entries=[]; let fail=0;
+  for (const it of items){
+    try{ entries.push({name:posterFileName(it.p, it.f, it.i), data:new Uint8Array(await (await posterBlob(it.f)).arrayBuffer())}); }
+    catch{ fail++; }
+    state.posterZipping.done++; render();
+  }
+  state.posterZipping=null; render();
+  if (!entries.length){ toast("파일을 받지 못했어요. 잠시 후 다시 시도해 주세요."); return; }
+  API.saveBlob(makeZip(entries), zipName);
+  toast(fail ? `${entries.length}개를 묶었어요 (${fail}개는 받지 못했어요)` : `파일 ${entries.length}개를 zip 하나로 묶어 저장해요`);
+}
+
+function posterCard(p, showClass){
+  const t=posterTheme(p.theme), seen=p.status==="seen";
+  const canEdit = !state.teacher && !seen && writeAllowed("poster") && p.classId===state.classId && !state.posterDraft;
+  return h("article",{class:"card pcard"+(showClass?` g${gradeOf(p.classId)}`:"")},
+    h("div",{class:"head"},
+      h("div",{style:"display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0"},
+        showClass ? h("button",{class:"cls linkbtn",style:"color:var(--gc);font-weight:800",onclick:()=>openPoster(p.classId)},`${p.classId}반`) : null,
+        h("span",{class:"pill ptag"}, `${t.icon} ${t.name}`),
+        h("h3",{style:"margin:0"},p.title)),
+      h("span",{class:`pill n-${seen?"seen":"new"}`}, seen?"선생님 확인함":"확인 전")),
+    h("div",{class:"pgrid"}, (p.files||[]).map(f=>posterFileView(f,p))),
+    state.teacher && (p.files||[]).length>1 ? h("div",{class:"actions",style:"justify-content:flex-start"},
+      h("button",{class:"btn small ghost",type:"button",disabled:!!state.posterZipping||null,onclick:()=>posterZip([p], `${p.classId}반_${safeName(p.title)||"포스터"}.zip`)},`⬇ 이 포스터 파일 ${p.files.length}개 모두 받기`)) : null,
+    p.note ? h("p",{},p.note) : null,
+    h("div",{class:"info"}, `만든 사람: ${p.makers||"-"} · ${fmtDate(p.createdAt)} 제출${p.editedAt?" · 고침":""}`),
+    p.reply ? h("div",{class:"reply"}, h("b",{},"선생님 한마디"), p.reply) : null,
+    canEdit ? h("div",{class:"actions",style:"justify-content:flex-start"}, h("button",{class:"btn small ghost",onclick:()=>posterEdit(p)},"고치기")) : null,
+    !state.teacher && seen && p.classId===state.classId ? h("p",{class:"muted",style:"margin:0;font-size:12.5px"},"선생님이 확인한 포스터는 고칠 수 없어요. 새로 만들었다면 ‘포스터 하나 더 제출하기’로 올려요.") : null,
+    state.teacher ? h("div",{class:"teacher-tools"},
+      h("div",{style:"display:grid;gap:6px;width:100%"},
+        h("textarea",{id:"pr_"+p.id,style:"min-height:48px",placeholder:"학생들에게 남길 한마디 (선택)"}, p.reply||""),
+        h("div",{class:"actions",style:"justify-content:space-between"},
+          delControls("poster",p),
+          h("button",{class:"btn small",onclick:()=>posterCheck(p)}, seen?"한마디 저장":"확인 · 한마디 저장"))
+      )) : null
+  );
+}
+
+async function posterCheck(p){
+  const reply=document.getElementById("pr_"+p.id).value.trim();
+  document.activeElement?.blur();
+  await updateDoc("poster",p.id,{reply, status:"seen"},"확인하고 저장했어요");
+  render();
+}
+/* 교사 화면 → 12월 포스터 */
+function posterBoard(){
+  const all=[...state.data.posters].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  const f=state.posterFilter||"all";
+  const list = f==="all" ? all : f==="new" ? all.filter(p=>p.status!=="seen") : all.filter(p=>p.theme===f);
+  const byCls={}; all.forEach(p=>{ (byCls[p.classId] ||= []).push(p); });
+  const n=COUNCIL_CLASSES.filter(c=>byCls[c]).length;
+  return h("div",{},
+    h("div",{class:"pane-intro"}, h("div",{},
+      h("h2",{style:"font-size:24px;color:var(--ink)"},"12월 목표 포스터"),
+      h("p",{},`4~6학년 ${COUNCIL_CLASSES.length}개 반 중 ${n}개 반이 제출했어요. 확인하고 한마디를 남기면 그 반 페이지에 ‘선생님 확인함’으로 보여요. 확인한 포스터는 학생이 더 고칠 수 없어요.`))),
+    h("div",{class:"pstatus"}, COUNCIL_GRADES.map(({g,classes})=>h("div",{class:`pb-row g${g}`},
+      h("span",{class:"pb-g"},`${g}학년`),
+      Array.from({length:classes},(_,i)=>{ const id=`${g}-${i+1}`, ps=byCls[id]||[], unseen=ps.filter(p=>p.status!=="seen").length;
+        return h("button",{class:"pb-cls"+(ps.length?" done":""),title:ps.length?`${ps.length}개 제출`:"아직 제출 안 함",onclick:()=>openPoster(id)},
+          id, ps.length ? h("span",{class:"pb-ok"}, unseen?`새 ${unseen}`:`✓${ps.length>1?ps.length:""}`) : null); })))),
+    h("div",{class:"months",role:"group","aria-label":"포스터 거르기",style:"margin-top:14px;--gc:var(--ink)"},
+      [["all",`전체 ${all.length}`],["new",`확인 전 ${all.filter(p=>p.status!=="seen").length}`], ...POSTER.themes.map(t=>[t.id,`${t.icon} ${t.name} ${all.filter(p=>p.theme===t.id).length}`])].map(([k,l])=>
+        h("button",{class:"mbtn","aria-pressed":String(f===k),onclick:()=>{state.posterFilter=k;render();}},l))),
+    list.length ? h("div",{class:"pdl"},
+      h("div",{}, h("b",{}, f==="all" ? "제출한 포스터 한꺼번에 받기" : "지금 보이는 포스터 한꺼번에 받기"),
+        h("p",{class:"muted",style:"margin:2px 0 0;font-size:13px"}, `포스터 ${list.length}개 · 파일 ${list.reduce((n,p)=>n+(p.files||[]).length,0)}개를 zip 파일 하나로 저장해요. 파일 이름에 반·주제·제목이 들어가요.`)),
+      h("button",{class:"btn",type:"button",disabled:!!state.posterZipping||null,onclick:()=>posterZip(list, `12월_포스터_${f==="all"?"전체":f==="new"?"확인전":posterTheme(f).name}_${todayYmd()}.zip`)},
+        state.posterZipping ? `묶는 중… ${state.posterZipping.done}/${state.posterZipping.total}` : "⬇ zip으로 모두 받기")) : null,
+    list.length ? h("div",{class:"plist"}, list.map(p=>posterCard(p,true)))
+      : emptyState(all.length?"이 조건에 맞는 포스터가 없어요":"아직 제출한 포스터가 없어요", "각 반 페이지 → 월별 활동 → 12월에서 제출하면 여기에 모여요.")
+  );
 }
 
 function exerciseBoard(){

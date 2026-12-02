@@ -11,11 +11,13 @@
 const GRADES = [{ g: 1, classes: 3 }, { g: 2, classes: 3 }, { g: 3, classes: 3 }, { g: 4, classes: 4 }, { g: 5, classes: 4 }, { g: 6, classes: 5 }];
 const ALL_CLASSES = GRADES.flatMap(({ g, classes }) => Array.from({ length: classes }, (_, i) => `${g}-${i + 1}`));
 const COUNCIL_ROLES = ["president", "vp6", "vp5"];
+const POSTER_CLASSES = ALL_CLASSES.filter(c => Number(c.split("-")[0]) >= 4);   // 12월 포스터: 4~6학년
+const POSTER_THEMES = ["winter", "facility", "habit"];
 
 const COLLECTIONS = [
   "notices", "schoolMeetings", "meetings", "activities", "suggestions", "agendas",
   "sends", "exercise", "officers", "schoolAttendance", "pledges",
-  "councilMsgs", "councilReplies", "ringApply", "ringScores", "ringSchedule", "rentals",
+  "councilMsgs", "councilReplies", "ringApply", "ringScores", "ringSchedule", "rentals", "posters",
 ];
 const TEACHER_ONLY = new Set(["notices", "schoolMeetings", "schoolAttendance", "officers", "pledges", "councilMsgs", "ringSchedule"]);
 
@@ -23,6 +25,7 @@ const ID_RE = /^[A-Za-z0-9_\-.~:@+]{1,200}$/;
 const MAX_DOC_BYTES = 300 * 1024;          // 글 하나 최대 크기 (첨부 제외)
 const MAX_ATTACH_BYTES = 8 * 1024 * 1024;  // 첨부파일 하나 최대 크기
 const MAX_NOTICE_IMAGES = 6;               // 안내 하나에 올릴 수 있는 사진 수
+const MAX_POSTER_FILES = 4;                // 포스터 하나에 올릴 수 있는 파일 수
 const TOKEN_HOURS = 12;                    // 로그인 유지 시간
 
 const K = {
@@ -257,6 +260,13 @@ function checkWrite(auth, pins, col, oldDoc, data, id) {
       if (!auth.council || data.from !== auth.council || id !== `${data.msgId}_${auth.council}`) deny();
       if (oldDoc && oldDoc.from !== auth.council) deny();
       return { ...data, seen: false };
+    case "posters":
+      // 12월 포스터: 4~6학년 반이 제출하고, 선생님이 확인하기 전까지만 그 반이 고칠 수 있어요
+      if (!POSTER_CLASSES.includes(data.classId)) throw new HttpError(400, "4~6학년 반만 제출할 수 있어요.");
+      if (!POSTER_THEMES.includes(data.theme)) throw new HttpError(400, "주제를 골라 주세요.");
+      if (!classAllowed(auth, pins, data.classId)) deny();
+      if (oldDoc && (oldDoc.classId !== data.classId || oldDoc.status === "seen")) deny();
+      return { ...data, status: "new", reply: "" };
     case "sends":
       if (oldDoc || !auth.council || data.from !== auth.council) deny();
       return { ...data, status: "new", reply: "" };
@@ -282,6 +292,7 @@ async function putDoc(request, env, auth) {
     data.attach = { id: attId, name: attachToStore.name, type: attachToStore.type, size: bytes.length };
   } else if (data.attach && data.attach.data) delete data.attach.data;
 
+  const db0Peek = col === "posters" ? await loadDb(env) : null;
   // 안내(notices)의 사진: 여러 장을 따로 저장하고, 누구나 볼 수 있게 표시해요. (안내는 교사만 쓸 수 있어요)
   const imagesToStore = [];
   if (col === "notices" && Array.isArray(data.images)) {
@@ -301,6 +312,28 @@ async function putDoc(request, env, auth) {
       if (img && ID_RE.test(String(img.id || ""))) return { id: img.id, name: String(img.name || "photo").slice(0, 200), type: String(img.type || "image/jpeg").slice(0, 100), size: Number(img.size) || 0 };
       return null;
     }).filter(Boolean);
+  }
+  // 12월 포스터 파일: 사진·PDF·한글 등을 따로 저장하고, 누구나 볼 수 있게 표시해요.
+  if (col === "posters") {
+    const files = Array.isArray(data.files) ? data.files : [];
+    if (!files.length) throw new HttpError(400, "포스터 파일을 1개 이상 넣어 주세요.");
+    if (files.length > MAX_POSTER_FILES) throw new HttpError(400, `파일은 ${MAX_POSTER_FILES}개까지 올릴 수 있어요.`);
+    const oldIds = new Set(((db0Peek.collections.posters[id] || {}).files || []).map(f => f?.id));
+    data.files = files.map(f => {
+      if (f && typeof f.data === "string") {
+        const m = /^data:([^;,]*);base64,(.*)$/s.exec(f.data);
+        if (!m) throw new HttpError(400, "파일을 읽지 못했어요.");
+        const bytes = Uint8Array.from(atob(m[2]), c => c.charCodeAt(0));
+        if (bytes.length > MAX_ATTACH_BYTES) throw new HttpError(413, "파일이 너무 커요.");
+        const attId = randomId(20);
+        const name = String(f.name || "poster").slice(0, 200), type = String(f.type || m[1] || "application/octet-stream").slice(0, 100);
+        imagesToStore.push({ attId, bytes, name, type });
+        return { id: attId, name, type, size: bytes.length };
+      }
+      if (f && ID_RE.test(String(f.id || "")) && oldIds.has(f.id)) return { id: f.id, name: String(f.name || "file").slice(0, 200), type: String(f.type || "").slice(0, 100), size: Number(f.size) || 0 };
+      return null;
+    }).filter(Boolean);
+    if (!data.files.length) throw new HttpError(400, "포스터 파일을 1개 이상 넣어 주세요.");
   }
   if (col === "notices" && data.links !== undefined) {
     data.links = (Array.isArray(data.links) ? data.links : []).slice(0, 10)
@@ -402,6 +435,7 @@ async function backupSave(env, auth) {
 async function attachmentIds(collections) {
   const ids = Object.values(collections?.sends || {}).map(d => d?.attach?.id);
   for (const n of Object.values(collections?.notices || {})) for (const im of (n?.images || [])) ids.push(im?.id);
+  for (const p of Object.values(collections?.posters || {})) for (const f of (p?.files || [])) ids.push(f?.id);
   return ids.filter(id => id && ID_RE.test(id));
 }
 async function backupFile(env, auth) {
